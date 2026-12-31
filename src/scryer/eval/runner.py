@@ -9,7 +9,11 @@ from typing import Any, Dict, List, Optional
 from scryer.contracts import ScryerExtractionOptions, TriMode
 from scryer.eval.adapters.base import BaseDatasetAdapter
 from scryer.eval.adapters.cord import CORDAdapter
+from scryer.eval.adapters.cuad import CUADContractAdapter
+from scryer.eval.adapters.enron import EnronEmailAdapter
+from scryer.eval.adapters.enterprise_rag import EnterpriseRAGAdapter
 from scryer.eval.adapters.office_ocb import OfficeOCBAdapter
+from scryer.eval.adapters.redocred import ReDocREDAdapter
 from scryer.eval.adapters.sroie import SROIEAdapter
 from scryer.eval.cache import BenchmarkCacheManager
 from scryer.eval.contracts import (
@@ -46,6 +50,14 @@ class BenchmarkRunner:
             return CORDAdapter(self.cache_mgr)
         elif ds_type == DatasetType.OFFICE_OCB:
             return OfficeOCBAdapter(self.cache_mgr)
+        elif ds_type == DatasetType.ENRON_EMAIL:
+            return EnronEmailAdapter(self.cache_mgr)
+        elif ds_type == DatasetType.ENTERPRISE_RAG:
+            return EnterpriseRAGAdapter(self.cache_mgr)
+        elif ds_type == DatasetType.REDOCRED:
+            return ReDocREDAdapter(self.cache_mgr)
+        elif ds_type == DatasetType.CUAD:
+            return CUADContractAdapter(self.cache_mgr)
         else:
             raise ValueError(f"Unsupported benchmark dataset: {dataset}")
 

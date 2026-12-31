@@ -13,6 +13,10 @@ class DatasetType(str, Enum):
     SROIE = "sroie"
     CORD = "cord"
     OFFICE_OCB = "office_ocb"
+    ENRON_EMAIL = "enron_email"
+    ENTERPRISE_RAG = "enterprise_rag"
+    REDOCRED = "redocred"
+    CUAD = "cuad"
     CUSTOM = "custom"
 
 
