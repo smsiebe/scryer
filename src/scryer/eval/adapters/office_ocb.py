@@ -31,7 +31,9 @@ class OfficeOCBAdapter(BaseDatasetAdapter):
     def iter_samples(self, limit: Optional[int] = 10) -> Generator[BenchmarkSample, None, None]:
         # 1. Discover reference files from HF repository
         files: List[str] = []
-        headers = {"User-Agent": "scryer-eval-harness/0.2.0"}
+        from scryer import __version__
+
+        headers = {"User-Agent": f"scryer-eval-harness/{__version__}"}
 
         try:
             with httpx.Client(timeout=15.0, follow_redirects=True, headers=headers) as client:

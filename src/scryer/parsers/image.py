@@ -26,6 +26,7 @@ class ImageParser(BaseParser):
         ".png",
         ".jpg",
         ".jpeg",
+        ".mpo",
         ".webp",
         ".gif",
         ".bmp",
@@ -35,6 +36,7 @@ class ImageParser(BaseParser):
     MIME_TYPES = frozenset({
         "image/png",
         "image/jpeg",
+        "image/mpo",
         "image/webp",
         "image/gif",
         "image/bmp",

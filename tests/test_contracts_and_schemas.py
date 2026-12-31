@@ -105,7 +105,6 @@ class TestScryerContracts:
     def test_enums_and_options(self):
         assert TriMode.PYTHON.value == "python"
         assert TriMode.IPC.value == "ipc"
-        assert TriMode.MAS.value == "mas"
 
         options = ScryerExtractionOptions(
             enable_phase2=True,

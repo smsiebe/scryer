@@ -71,7 +71,9 @@ class CORDAdapter(BaseDatasetAdapter):
         batch_size = 20
         offset = 0
         count = 0
-        headers = {"User-Agent": "scryer-eval-harness/0.2.0"}
+        from scryer import __version__
+
+        headers = {"User-Agent": f"scryer-eval-harness/{__version__}"}
 
         with httpx.Client(timeout=30.0, follow_redirects=True, headers=headers) as client:
             while True:

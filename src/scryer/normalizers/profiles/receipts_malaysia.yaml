@@ -1,0 +1,77 @@
+name: receipts_malaysia
+description: Opt-in domain profile for Malaysian retail receipts (thermal OCR glitches, postcode completion, POS prefix cleanup).
+version: "1.0"
+enable_arithmetic_reconciliation: true
+address_fields:
+  - vendor_address
+  - address
+prompt_guidelines:
+  - Extract the registered business or store name into vendor_name, excluding cashier/clerk names or POS store numbers.
+  - Extract the complete Malaysian postal address including lot/unit, street, postcode, city, and state.
+prefix_strip_patterns:
+  vendor_name:
+    - "^\\d{3,5}\\s+(?=[A-Za-z])"
+  company:
+    - "^\\d{3,5}\\s+(?=[A-Za-z])"
+field_rules:
+  - fields: [vendor_name, company]
+    pattern: "\\bPERNIAAGAN\\b"
+    replacement: "PERNIAGAAN"
+    flags: "i"
+  - fields: [vendor_address, address]
+    pattern: "\\b1[0O]T\\b"
+    replacement: "LOT"
+  - fields: [vendor_address, address]
+    pattern: "\\bJLN\\b"
+    replacement: "JALAN"
+  - fields: [vendor_address, address]
+    pattern: "\\bJOROR\\b"
+    replacement: "JOHOR"
+    flags: "i"
+locality_mappings:
+  - postcode: "43300"
+    city: "SERI KEMBANGAN"
+    state: "SELANGOR"
+    city_aliases:
+      - "\\bSERI\\s+KEMBANG\\b(?!\\s*AN)"
+  - postcode: "43200"
+    city: "CHERAS"
+    state: "SELANGOR"
+  - postcode: "81100"
+    city: "JOHOR BAHRU"
+    state: "JOHOR"
+  - postcode: "81200"
+    city: "JOHOR BAHRU"
+    state: "JOHOR"
+  - postcode: "81300"
+    city: "SKUDAI"
+    state: "JOHOR"
+  - postcode: "57000"
+    city: "KUALA LUMPUR"
+    state: "KUALA LUMPUR"
+  - postcode: "56000"
+    city: "CHERAS"
+    state: "KUALA LUMPUR"
+  - postcode: "52100"
+    city: "KEPONG"
+    state: "KUALA LUMPUR"
+  - postcode: "50480"
+    city: "KUALA LUMPUR"
+    state: "KUALA LUMPUR"
+  - postcode: "47100"
+    city: "PUCHONG"
+    state: "SELANGOR"
+  - postcode: "47500"
+    city: "SUBANG JAYA"
+    state: "SELANGOR"
+  - postcode: "40150"
+    city: "SHAH ALAM"
+    state: "SELANGOR"
+  - postcode: "40170"
+    city: "SHAH ALAM"
+    state: "SELANGOR"
+    city_aliases:
+      - "\\b(?:SHAN|SHAM)\\s+ALAM\\b"
+  - postcode: "11900"
+    city: "BAYAN LEPAS"
+    state: "PULAU PINANG"

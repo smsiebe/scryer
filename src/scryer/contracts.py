@@ -53,7 +53,6 @@ def compute_canonical_hash(payload: Any) -> str:
 class TriMode(str, Enum):
     PYTHON = "python"
     IPC = "ipc"
-    MAS = "mas"
 
 
 class IntentMode(str, Enum):
@@ -120,6 +119,39 @@ class ExtractionTemplate(BaseModel):
         }
 
 
+class EnrichmentResponse(BaseModel):
+    """Provider-agnostic response from a Phase 2 multimodal enricher."""
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    raw_output: str = ""
+    structured_output: Optional[Dict[str, Any]] = None
+    intent: str = ""
+    complexity: int = 5
+    elapsed_seconds: float = 0.0
+    model_id: str = ""
+    provider: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    sovereignty_verdict: str = ""
+    success: bool = True
+    error_message: Optional[str] = None
+    annotations: List[str] = Field(default_factory=list)
+
+    def to_telemetry(self) -> Dict[str, Any]:
+        return {
+            "intent": self.intent,
+            "complexity": self.complexity,
+            "elapsed_seconds": self.elapsed_seconds,
+            "model_id": self.model_id,
+            "provider": self.provider,
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "sovereignty_verdict": self.sovereignty_verdict,
+            "success": self.success,
+            "error_message": self.error_message,
+        }
+
+
 class ScryerExtractionOptions(BaseModel):
     """Controls for the extraction pipeline."""
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -129,6 +161,7 @@ class ScryerExtractionOptions(BaseModel):
     force_phase2: bool = False  # Invoke Phase 2 even for plain-text untemplated docs
     tri_mode: TriMode = TriMode.PYTHON
     route_override: Optional[str] = None
+    routing_profile: Optional[str] = None  # Packaged AuraRouter profile name (e.g. "local_openweight")
     execution_mode: Optional[str] = None  # "standard", "speculative", "monologue"
     prefer_local: Optional[bool] = None
     enable_privacy: bool = True
@@ -147,6 +180,9 @@ class ScryerExtractionOptions(BaseModel):
     timeout_seconds: float = 60.0
     max_retries: int = 1
     cache_dir: Optional[str] = None
+    domain_profile: Optional[Any] = None  # DomainProfile name, file path, or DomainProfile instance
+    normalizer_pipeline: Optional[Any] = None  # Explicit NormalizerPipeline instance
+    enricher_hints: Dict[str, Any] = Field(default_factory=dict)
     aurarouter_config_path: Optional[str] = None
     ipc_pipe_name: Optional[str] = None
     mcp_command: Optional[List[str]] = None

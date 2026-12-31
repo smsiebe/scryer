@@ -1,148 +1,93 @@
 # Scryer
 
-Two-phase lossless semi-structured context extraction library and CLI for documents and images, powered by **AuraRouter**.
+Two-phase lossless document extraction, pluggable domain normalization, and unified 3-tier hybrid indexing library powered by **AuraRouter** (with zero AuraGrid dependency).
 
 ## Overview
 
-Scryer combines deterministic file parsing (**Phase 1**) with multi-modal VLM/LLM routing via **AuraRouter** (**Phase 2**) to extract structured JSON alongside raw text and metadata in a single lossless `ScryerResult` envelope:
+Scryer `0.4.0` is a **pure library resource** designed for host applications (such as `old_rag` and `bijou`) to embed directly while keeping orchestration, concurrency, and distributed scheduling outside Scryer:
 
-1. **Phase 1 (Deterministic Extraction)**
-   - **PDF (`.pdf`)**: Text density analysis via `pypdfium2`; low-text/scanned pages are automatically rendered to PNG for Phase 2 VLM OCR/extraction.
-   - **Office (`.docx`, `.xlsx`, `.pptx`)**: Paragraphs, Markdown tables, slide notes, workbook sheets (bounded by `max_xlsx_rows_per_sheet`), core document properties, and embedded images.
-   - **Email (`.eml`, `.msg`)**: Headers, plain/HTML bodies, and image attachments.
-   - **Images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`, `.tiff`, `.tif`, `MPO`)**: Dimensions, EXIF metadata, safe pixel downscaling (`max_image_pixels`), format/alpha normalization, and optional lossless metadata stripping (`strip_exif`) via `aurarouter.media.strip_image_metadata`.
-   - **Plain Text (`.txt`, `.md`, `.json`, `.csv`, `.log`, `.yaml`, `.yml`)**: Line/encoding normalization and metadata.
-2. **Phase 2 (AuraRouter Multi-Modal Enrichment)**
-   - Executes across **Tri-Mode** backends (`TriMode.PYTHON` in-process `AuraRouterAPI`, `TriMode.IPC` over `LFR1`-framed named pipes / persistent stdio or HTTP MCP, and `TriMode.MAS` over AuraGrid distributed discovery/auction).
-   - Supports optional extraction templates (`None` default schema, named presets, `ExtractionTemplate`, Pydantic `BaseModel` subclasses with `$defs`/`$ref` inlining, `dict` specifications, or YAML/JSON template files).
-   - Enforces schema validation (`validate_structured_output`), strips routing diagnostic comments (`<!-- _aura_routing_context: ... -->`), propagates visual/summary OCR text back onto elements and `raw_text`, and records execution telemetry (`model_id`, `provider`, token counts, sovereignty verdict, latency).
-3. **Deterministic Normalization & Neuro-Symbolic Distillation (`scryer.normalizers`)**
-   - **Arithmetic Reconciliation**: Resolves $\text{Total} = \text{Cash Tendered} - \text{Change}$ and $\sum \text{items} - \text{discounts}$, preventing token hallucinations on cash rows.
-   - **Postal Code & Locality Engine**: Canonicalizes postcodes to cities and states (e.g. `43300` $\implies$ `Seri Kembangan, Selangor`), repairing truncated address text.
-   - **Clerk & Register Filtering**: Strips personal cashier names and register identifiers from company titles.
-   - **OCR Glitch Repair**: Rectifies broken dot-matrix characters (`10T` $\to$ `LOT`, `PERNIAAGAN` $\to$ `PERNIAGAAN`).
-4. **Lossless Output, Caching & Evaluation Harness**
-   - Every `ScryerResult` preserves `metadata`, `raw_text`, `structured_data`, `visual_elements`, `unstructured_annotations`, and `route_telemetry`.
-   - Optional content-addressed SQLite cache (`DiskExtractionCache`) keyed by document SHA-256, canonical schema hash, and extraction options.
-   - Built-in evaluation harness (`scryer eval`) and autonomous on-prem self-improvement loop (`scryer eval-loop`) benchmarked against **SROIE**, **CORD**, and **Office OCB**.
+1. **Tier 1 — Hybrid Extraction & Pluggable Normalization**
+   - **Phase 1 (Deterministic Parsing):** PDF (`pypdfium2`), Office (`.docx`, `.xlsx`, `.pptx`), Email (`.eml`, `.msg`), Images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`, `.tiff`, `.tif`, `.mpo`), and plain text.
+   - **Phase 2 (Provider-Agnostic Enrichment + AuraRouter Profiles):** Dispatches via `MultimodalEnricherProtocol`. Host apps may inject any custom enricher or use Scryer's built-in `AuraRouterEnricher` (in-process `AuraRouterAPI` or external IPC/MCP).
+   - **Packaged AuraRouter Routing Profiles (`scryer.routing`):** Ready-to-use YAML templates bundled with the package (`local_openweight`, `free_tier_cloud`, `hybrid_sovereign`) that can be exported or merged directly into an `auraconfig.yaml`.
+   - **Pluggable Normalization (`scryer.normalizers`):** Core normalization is strictly generic and domain-agnostic. Region- or task-specific rules live in declarative opt-in `DomainProfile` YAML/JSON files (e.g., bundled `receipts_malaysia`).
+   - **Profile-Scoped Evaluation Loop (`scryer eval-loop`):** Tunes declarative `DomainProfile` files against benchmark datasets (`sroie`, `cord`, `office_ocb`) without mutating core Python normalizers.
 
----
-
-## Benchmark Accuracy
-
-| Benchmark Dataset | Domain | Field Exact Match (EM) | Token F1 | Modality |
-| :--- | :--- | :---: | :---: | :--- |
-| **SROIE** (5-Sample) | Scanned Receipts / Invoices | **100.0%** (`1.0000`) | **100.0%** (`1.0000`) | Vision + Deterministic Math |
-| **SROIE** (15-Sample) | Scanned Receipts / Invoices | **90.0%** (`0.9000`) | **93.4%** (`0.9342`) | Vision + Normalizers |
-| **Office OCB** | Office Spreadsheets / CSVs | **100.0%** (`1.0000`) | **100.0%** (`1.0000`) | Phase 1 Pure Deterministic |
+2. **Tier 2 — Unified 3-Tier Indexing, Hybrid Search & Optional Encrypted CAS (`scryer.index`)**
+   - **Sharded 3-Tier CAS (`ShardedCAS`):** `texts/`, `blobs/`, and `raw/` tiers with **sharded obfuscated filenames ON by default** (`<tier>/<aa>/<bb>/<digest>.dat`, partition-ready) and **AES-256-GCM encryption at rest OFF by default** (opt-in via `KeyProviderProtocol`: `DPAPIKeyProvider`, `EnvKeyProvider`, `PassphraseKeyProvider`).
+   - **Lexical Index (`LexicalFTSIndex`):** Dual SQLite FTS5 (`chunks_fts_porter` + `chunks_fts_trigram`) with operator escaping, stopword fallback, exact-identifier pinning, and Inner RRF.
+   - **Semantic Vector Index (`LanceVectorIndex`):** LanceDB cosine vector store with metadata prefiltering and lazy-loaded `FastEmbedProvider` (`nomic-embed-text-v1.5` + Matryoshka reduction) behind `EmbeddingProviderProtocol`.
+   - **Catalog & Entities (`MetadataCatalog`):** SQLite metadata catalog with flattened `document_entities`, blob reference counting, and a two-phase `outbox` journal.
+   - **Head-of-Folder Index (`HeadOfFolderIndex`):** Cooperative file-locked SQLite FTS5 folder index (default `.scryer/`, configurable e.g. `.oldrag/`).
 
 ---
 
 ## Installation
 
-Requires **Python 3.12+** and **AuraRouter `>=0.5.8`**.
+Requires **Python 3.12+**. All parsers, `aurarouter`, `lancedb`, `fastembed`, `tokenizers`, and `cryptography` are included in core dependencies (`extract-msg` is included by default).
 
 ```bash
 pip install -e .
 ```
 
 Optional extras:
-- `[msg]` (`extract-msg`) for legacy Outlook `.msg` files
-- `[auragrid]` (`auragrid`) for `TriMode.MAS` distributed grid routing
-- `[dev]` (`pytest`, `pytest-asyncio`, `build`) for development and packaging
+- `[dev]` (`pytest`, `pytest-cov`, `ruff`, `build`)
 
 ---
 
-## Python Quick Start
+## Quick Start
 
-### Basic & Templated Extraction
+### Unified 3-Tier Extraction + Indexing
 
 ```python
-from pydantic import BaseModel, Field
-from scryer.contracts import ScryerExtractionOptions, TriMode
-from scryer.extractor import ScryerExtractor
+from pathlib import Path
+from scryer import IndexConfig, ScryerIndex, SearchQuery
 
-class ReceiptSchema(BaseModel):
-    vendor: str = Field(description="Merchant name")
-    total: float = Field(description="Total amount paid")
-    currency: str = Field(default="USD", description="ISO currency code")
+# Default: sharded obfuscated CAS filenames ON, encryption OFF
+index = ScryerIndex(IndexConfig(index_dir=Path("./.scryer_index"), namespace="demo"))
 
-extractor = ScryerExtractor()
+receipt = index.ingest_file("report.pdf")
+hits = index.search(SearchQuery(query_text="quarterly forecast", top_k=5, mode="hybrid"))
+for hit in hits:
+    print(hit.doc_id, hit.score, hit.snippet)
+```
 
-# Using a Pydantic model, preset string ("invoice", "scene", "summary"), or None
-result = extractor.extract(
-    "receipt.png",
-    options=ScryerExtractionOptions(
-        template=ReceiptSchema,
-        tri_mode=TriMode.PYTHON,
-        prefer_local=True,
-        strip_exif=True,
-        cache_dir="./.scryer_cache",
-    ),
+### Opt-In Data-at-Rest CAS Encryption
+
+```python
+from pathlib import Path
+from scryer import DPAPIKeyProvider, IndexConfig, ScryerIndex
+
+index = ScryerIndex(
+    IndexConfig(index_dir=Path("./.secure_index"), encrypt_at_rest=True),
+    key_provider=DPAPIKeyProvider("./master.key"),
 )
-
-print(result.structured_data)
-print(result.raw_text)
-print(result.route_telemetry)
 ```
 
-### Async & Batch Extraction
-
-```python
-import asyncio
-from scryer.contracts import ScryerExtractionOptions
-from scryer.extractor import AsyncScryerExtractor
-
-async def run():
-    async_extractor = AsyncScryerExtractor(max_concurrency=4)
-    results = await async_extractor.extract_batch_async(
-        ["doc1.pdf", "doc2.docx", "scan.png"],
-        options=ScryerExtractionOptions(template="summary"),
-    )
-    for res in results:
-        print(res.doc_id, len(res.raw_text), res.structured_data)
-
-asyncio.run(run())
-```
-
-### Tri-Mode Configuration (`ScryerExtractionOptions`)
-
-| Option | Default | Purpose |
-| :--- | :--- | :--- |
-| `template` | `None` | Preset name (`"invoice"`, `"scene"`, `"summary"`), `ExtractionTemplate`, Pydantic class, dict, or `.yaml`/`.json` path |
-| `enable_phase2` | `True` | Enable AuraRouter Phase 2 VLM/LLM enrichment |
-| `force_phase2` | `False` | Force Phase 2 even for plain text without a custom template |
-| `tri_mode` | `TriMode.PYTHON` | `python` (in-process), `ipc` (named pipe / MCP), or `mas` (AuraGrid) |
-| `prefer_local` | `None` | Forward sovereign local-model preference to AuraRouter |
-| `aurarouter_config_path` | `None` | Explicit `auraconfig.yaml` path |
-| `ipc_pipe_name` / `mcp_url` | `None` | Override named-pipe/socket name or StreamableHTTP MCP URL |
-| `max_image_pixels` | `4_000_000` | Downscale oversized images before visual inference |
-| `strip_exif` | `False` | Strip image EXIF/metadata before Phase 2 inference |
-| `cache_dir` | `None` | Enable SQLite `DiskExtractionCache` at this directory |
-
----
-
-## CLI Reference
+### Packaged AuraRouter Routing Profiles
 
 ```bash
-# Inspect installed parsers and available AuraRouter bridges
+# List packaged routing profiles
+scryer profiles list
+
+# Merge a profile into your AuraRouter configuration
+scryer profiles install --name local_openweight --target ~/.auracore/aurarouter/auraconfig.yaml
+
+# Export a profile template for customization
+scryer profiles export --name hybrid_sovereign --out ./my_auraconfig.yaml
+```
+
+### CLI Reference
+
+```bash
 scryer doctor --json
-
-# List built-in preset templates ("invoice", "scene", "summary")
 scryer templates list
-
-# Extract a single document or image
-scryer extract invoice.pdf --template invoice --json -o invoice.scryer.json
-
-# Extract via IPC / MCP bridge preferring local models
-scryer extract diagram.png --template scene --tri-mode ipc --prefer-local --json
-
-# Concurrently extract a folder of documents
+scryer profiles list
+scryer extract invoice.pdf --template invoice --domain-profile receipts_malaysia --json
 scryer batch ./documents --recursive --concurrency 4 --out-dir ./extracted
-
-# Run evaluation benchmarks against public datasets (SROIE, CORD, Office OCB)
-scryer eval --dataset sroie --limit 10 --template invoice --prefer-local
-
-# Run the autonomous on-prem self-improvement loop using local GPU models
-scryer eval-loop --dataset sroie --limit 15 --max-iter 20 --model qwen2.5-coder:7b
+scryer index ingest ./documents --index-dir ./.scryer_index --recursive
+scryer index search "INV-2026-0042" --index-dir ./.scryer_index --mode hybrid
+scryer index delete doc_id --index-dir ./.scryer_index
+scryer eval --dataset sroie --limit 10 --template invoice --domain-profile receipts_malaysia
+scryer eval-loop --dataset sroie --profile-path ./my_profile.yaml --limit 5 --max-iter 20
 ```

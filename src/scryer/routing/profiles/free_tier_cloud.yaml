@@ -1,0 +1,34 @@
+# Scryer Routing Profile: free_tier_cloud
+# Free-tier internet VLM/LLM routing with multi-provider fallback.
+# Requires API keys configured via environment variables (GEMINI_API_KEY, OPENAI_API_KEY).
+# Merge into your AuraRouter config with:
+#   scryer profiles install free_tier_cloud --target ~/.auracore/aurarouter/auraconfig.yaml
+
+models:
+  scryer_free_gemini_flash:
+    provider: gemini
+    model_name: gemini-2.0-flash
+    api_key_env: GEMINI_API_KEY
+    tags: [vision, ocr, text, structured, cloud, free_tier]
+    description: Gemini 2.0 Flash free-tier multimodal model for extraction and OCR.
+
+  scryer_free_openai_compat:
+    provider: openai
+    model_name: gpt-4o-mini
+    api_key_env: OPENAI_API_KEY
+    tags: [vision, text, structured, cloud, fallback]
+    description: Low-cost / free-quota OpenAI-compatible fallback model.
+
+roles:
+  vision_ocr:
+    - scryer_free_gemini_flash
+    - scryer_free_openai_compat
+  vision_extraction:
+    - scryer_free_gemini_flash
+    - scryer_free_openai_compat
+  general:
+    - scryer_free_gemini_flash
+    - scryer_free_openai_compat
+  scryer_profile_tuner:
+    - scryer_free_gemini_flash
+    - scryer_free_openai_compat
