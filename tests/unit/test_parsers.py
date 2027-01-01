@@ -38,6 +38,23 @@ class TestDeterministicParsers:
         assert out.visual_elements[0].height == 50
         assert out.visual_elements[0].data_base64 is not None
 
+    def test_image_parser_mpo(self):
+        img = Image.new("RGB", (64, 32), color="blue")
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG")
+        raw_bytes = buf.getvalue()
+
+        parser = ImageParser()
+        assert parser.can_parse("photo.mpo")
+        assert parser.can_parse("image/mpo")
+
+        out = parser.parse(raw_bytes, "photo.mpo")
+        assert out.metadata.dimensions == (64, 32)
+        assert out.metadata.mime_type == "image/jpeg"
+        assert len(out.visual_elements) == 1
+        assert out.visual_elements[0].width == 64
+        assert out.visual_elements[0].height == 32
+
     def test_docx_parser(self):
         import docx
 

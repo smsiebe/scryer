@@ -1,0 +1,39 @@
+# Scryer Routing Profile: hybrid_sovereign
+# Local-first routing for sovereign OCR/extraction with cloud escalation fallback
+# for complex multi-image or low-confidence tasks.
+# Merge into your AuraRouter config with:
+#   scryer profiles install hybrid_sovereign --target ~/.auracore/aurarouter/auraconfig.yaml
+
+models:
+  scryer_hybrid_local_vlm:
+    provider: ollama
+    model_name: qwen2.5vl:7b
+    tags: [vision, ocr, local, openweight, sovereign]
+    description: Primary sovereign local VLM.
+
+  scryer_hybrid_local_llm:
+    provider: ollama
+    model_name: qwen2.5-coder:7b
+    tags: [text, structured, local, openweight, sovereign]
+    description: Primary sovereign local LLM.
+
+  scryer_hybrid_cloud_vlm:
+    provider: gemini
+    model_name: gemini-2.0-flash
+    api_key_env: GEMINI_API_KEY
+    tags: [vision, ocr, text, structured, cloud, escalation]
+    description: Cloud escalation VLM when local model is unavailable or overloaded.
+
+roles:
+  vision_ocr:
+    - scryer_hybrid_local_vlm
+    - scryer_hybrid_cloud_vlm
+  vision_extraction:
+    - scryer_hybrid_local_vlm
+    - scryer_hybrid_cloud_vlm
+  general:
+    - scryer_hybrid_local_llm
+    - scryer_hybrid_cloud_vlm
+  scryer_profile_tuner:
+    - scryer_hybrid_local_llm
+    - scryer_hybrid_cloud_vlm

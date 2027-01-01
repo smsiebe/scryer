@@ -1,0 +1,36 @@
+# Scryer Routing Profile: local_openweight
+# Sovereign, zero-cloud routing using local Ollama open-weight VLM & LLM models.
+# Merge into your AuraRouter config with:
+#   scryer profiles install local_openweight --target ~/.auracore/aurarouter/auraconfig.yaml
+
+models:
+  scryer_local_vlm:
+    provider: ollama
+    model_name: qwen2.5vl:7b
+    tags: [vision, ocr, local, openweight, multimodal]
+    description: Local open-weight VLM for OCR, receipt/invoice parsing, and diagram extraction.
+
+  scryer_local_vlm_fallback:
+    provider: ollama
+    model_name: llama3.2-vision:11b
+    tags: [vision, ocr, local, openweight, multimodal]
+    description: Secondary local open-weight VLM fallback.
+
+  scryer_local_llm:
+    provider: ollama
+    model_name: qwen2.5-coder:7b
+    tags: [text, structured, json, local, openweight]
+    description: Local open-weight LLM for structured extraction and profile tuning.
+
+roles:
+  vision_ocr:
+    - scryer_local_vlm
+    - scryer_local_vlm_fallback
+  vision_extraction:
+    - scryer_local_vlm
+    - scryer_local_vlm_fallback
+  general:
+    - scryer_local_llm
+    - scryer_local_vlm
+  scryer_profile_tuner:
+    - scryer_local_llm

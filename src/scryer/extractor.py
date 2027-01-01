@@ -17,9 +17,14 @@ from scryer.contracts import (
     ScryerResult,
 )
 from scryer.parsers import DeterministicParserRegistry, compute_sha256, detect_mime
-from scryer.protocols import ExtractionCacheProtocol, ScryerExtractorProtocol
+from scryer.normalizers import resolve_normalizer_pipeline
+from scryer.protocols import (
+    ExtractionCacheProtocol,
+    MultimodalEnricherProtocol,
+    ScryerExtractorProtocol,
+)
+
 from scryer.templates import TemplateCompiler, validate_structured_output
-from scryer.normalizers import canonicalize_extracted_entities
 
 logger = logging.getLogger("Scryer.Extractor")
 
@@ -80,9 +85,11 @@ class ScryerExtractor(ScryerExtractorProtocol):
         bridge: Optional[TriModeBridge] = None,
         template_compiler: Optional[TemplateCompiler] = None,
         cache: Optional[ExtractionCacheProtocol] = None,
+        enricher: Optional[MultimodalEnricherProtocol] = None,
     ):
         self.parser_registry = parser_registry or DeterministicParserRegistry()
         self.bridge = bridge or TriModeBridge()
+        self.enricher = enricher
         self.template_compiler = template_compiler or TemplateCompiler()
         self.cache = cache
 
@@ -202,13 +209,53 @@ class ScryerExtractor(ScryerExtractorProtocol):
         attempts = max(1, 1 + opts.max_retries)
         last_resp: Optional[BridgeResponse] = None
         for _ in range(attempts):
-            resp = self.bridge.execute_with_heuristics(
-                phase1=phase1,
-                options=opts,
-                task_prompt=opts.custom_prompt,
-                response_schema=response_schema,
-                prompt_guidelines=guidelines,
-            )
+            if self.enricher is not None:
+                guidelines_str = "\n".join(f"- {g}" for g in guidelines) if guidelines else ""
+                task_prompt = opts.custom_prompt or (
+                    "Extract all text, tabular structures, and contextual entities from this visual content."
+                )
+                if guidelines_str:
+                    task_prompt = f"{task_prompt}\n\nExtraction Guidelines:\n{guidelines_str}"
+                ctx_text = None
+                if phase1.raw_text.strip():
+                    ctx_text = f"First-phase deterministic extracted text:\n{phase1.raw_text[: max(500, opts.max_context_chars)]}"
+                hints = {
+                    "route_override": opts.route_override,
+                    "execution_mode": opts.execution_mode,
+                    "prefer_local": opts.prefer_local,
+                    "tri_mode": opts.tri_mode,
+                    **(opts.enricher_hints or {}),
+                }
+                enr = self.enricher.enrich(
+                    task=task_prompt,
+                    images=phase1.visual_elements,
+                    response_schema=response_schema,
+                    context=ctx_text,
+                    hints=hints,
+                )
+                resp = BridgeResponse(
+                    raw_output=enr.raw_output,
+                    structured_output=enr.structured_output,
+                    intent=enr.intent,
+                    complexity=enr.complexity,
+                    elapsed_seconds=enr.elapsed_seconds,
+                    model_id=enr.model_id,
+                    provider=enr.provider,
+                    input_tokens=enr.input_tokens,
+                    output_tokens=enr.output_tokens,
+                    sovereignty_verdict=enr.sovereignty_verdict,
+                    success=enr.success,
+                    error_message=enr.error_message,
+                    annotations=list(enr.annotations),
+                )
+            else:
+                resp = self.bridge.execute_with_heuristics(
+                    phase1=phase1,
+                    options=opts,
+                    task_prompt=opts.custom_prompt,
+                    response_schema=response_schema,
+                    prompt_guidelines=guidelines,
+                )
             last_resp = resp
             if resp.success:
                 return resp
@@ -243,10 +290,16 @@ class ScryerExtractor(ScryerExtractorProtocol):
         effective_doc_id = doc_id or effective_filename
         mime_type = detect_mime(effective_filename)
 
-        # Compile template early for schema resolution + cache keying
+        # Compile template & resolve optional pluggable DomainProfile / NormalizerPipeline
         response_schema, guidelines, pydantic_cls = self.template_compiler.resolve_template(
             opts.template
         )
+        normalizer_pipeline, profile_guidelines = resolve_normalizer_pipeline(
+            domain_profile=opts.domain_profile,
+            normalizer_pipeline=opts.normalizer_pipeline,
+        )
+        if profile_guidelines:
+            guidelines = list(guidelines) + [g for g in profile_guidelines if g not in guidelines]
 
         # Check content-addressed cache if configured
         cache = self._resolve_cache(opts)
@@ -324,7 +377,7 @@ class ScryerExtractor(ScryerExtractorProtocol):
                     schema=response_schema,
                     model_cls=pydantic_cls,
                 )
-                structured_data = canonicalize_extracted_entities(validated_data)
+                structured_data = normalizer_pipeline.normalize(validated_data)
                 unstructured_annotations.extend(val_notes)
 
             # Weave page OCR text back into raw_text when Phase 1 text was empty/scanned

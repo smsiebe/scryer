@@ -1,4 +1,4 @@
-"""test_local_loop.py - Unit tests for autonomous local loop orchestrator."""
+"""test_local_loop.py - Unit tests for generalized profile-scoped optimization loop."""
 
 from __future__ import annotations
 
@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from scryer.eval.local_loop import LocalPhiLoopOrchestrator
+from scryer.eval.local_loop import LocalOptimizationLoop, LocalPhiLoopOrchestrator
+from scryer.normalizers import DomainProfile
 
 
 def test_orchestrator_initialization(tmp_path: Path):
@@ -15,88 +16,106 @@ def test_orchestrator_initialization(tmp_path: Path):
         cache_dir=str(tmp_path / "cache"),
         significance_threshold=0.01,
     )
+    assert isinstance(orch, LocalOptimizationLoop)
     assert orch.repo_root == tmp_path
     assert orch.significance_threshold == 0.01
     assert orch.model_name == "qwen2.5-coder:7b"
 
 
-def test_apply_and_revert_patch(tmp_path: Path):
-    orch = LocalPhiLoopOrchestrator(repo_root=tmp_path)
-    test_file = tmp_path / "sample.py"
-    test_file.write_text("def hello():\n    return 'world'\n", encoding="utf-8")
-
-    # Apply valid patch
-    applied = orch._apply_patch(
-        "sample.py",
-        "return 'world'",
-        "return 'scryer'",
+def test_apply_proposal_to_domain_profile():
+    prof = DomainProfile(name="test_prof")
+    p1 = LocalOptimizationLoop.apply_proposal_to_profile(
+        prof,
+        {
+            "rule_type": "field_rule",
+            "fields": ["vendor_name"],
+            "pattern": "CO\\.$",
+            "replacement": "COMPANY",
+            "flags": "i",
+        },
     )
-    assert applied is True
-    assert "return 'scryer'" in test_file.read_text(encoding="utf-8")
+    assert len(prof.field_rules) == 0  # original is immutable
+    assert len(p1.field_rules) == 1
+    assert p1.apply_to_dict({"vendor_name": "Acme CO."})["vendor_name"] == "Acme COMPANY"
 
-    # Apply invalid patch (search block not present)
-    invalid_applied = orch._apply_patch(
-        "sample.py",
-        "non_existent_text",
-        "something_else",
+    p2 = LocalOptimizationLoop.apply_proposal_to_profile(
+        p1,
+        {
+            "rule_type": "locality",
+            "postcode": "90210",
+            "city": "Beverly Hills",
+            "state": "CA",
+        },
     )
-    assert invalid_applied is False
+    assert "CA" in p2.apply_to_dict({"vendor_address": "123 Rodeo Dr 90210 Beverly Hills"})["vendor_address"]
+
+    p3 = LocalOptimizationLoop.apply_proposal_to_profile(
+        p2,
+        {"rule_type": "prompt_guideline", "guideline": "Always extract ISO dates."},
+    )
+    assert "Always extract ISO dates." in p3.prompt_guidelines
 
 
 @patch("httpx.post")
-def test_call_phi_chat_success(mock_post, tmp_path: Path):
-    orch = LocalPhiLoopOrchestrator(repo_root=tmp_path)
+def test_call_model_chat_success(mock_post, tmp_path: Path):
+    orch = LocalOptimizationLoop(repo_root=tmp_path)
     mock_resp = MagicMock()
     mock_resp.json.return_value = {
         "message": {
-            "content": json.dumps({
-                "analysis": "Test failure",
-                "hypothesis": "Test hypothesis",
-                "target_file": "sample.py",
-                "search_block": "return 'world'",
-                "replace_block": "return 'scryer'",
-                "commit_msg": "fix: update return value",
-            })
+            "content": json.dumps(
+                {
+                    "analysis": "Missing suffix normalization",
+                    "hypothesis": "Normalize Co. to Company",
+                    "rule_type": "field_rule",
+                    "fields": ["vendor_name"],
+                    "pattern": "Co\\.$",
+                    "replacement": "Company",
+                    "flags": "i",
+                }
+            )
         }
     }
     mock_resp.raise_for_status = MagicMock()
     mock_post.return_value = mock_resp
 
-    res = orch._call_phi_chat("Test prompt")
-    assert res["hypothesis"] == "Test hypothesis"
-    assert res["commit_msg"] == "fix: update return value"
+    res = orch._call_model_chat("Test prompt")
+    assert res["rule_type"] == "field_rule"
+    assert res["hypothesis"] == "Normalize Co. to Company"
 
 
 def test_generate_markdown_report(tmp_path: Path):
-    orch = LocalPhiLoopOrchestrator(repo_root=tmp_path)
-    orch.ledger.append({
-        "iteration": 1,
-        "target_file": "presets.py",
-        "hypothesis": "Fix vendor regex",
-        "accepted": True,
-        "delta_f1": 0.05,
-        "delta_em": 0.05,
-        "commit_hash": "abc1234",
-    })
-    orch.ledger.append({
-        "iteration": 2,
-        "target_file": "presets.py",
-        "hypothesis": "Insignificant change",
-        "accepted": False,
-        "delta_f1": 0.001,
-        "delta_em": 0.0,
-        "commit_hash": None,
-    })
+    orch = LocalOptimizationLoop(repo_root=tmp_path)
+    orch.ledger.append(
+        {
+            "iteration": 1,
+            "rule_type": "field_rule",
+            "hypothesis": "Normalize suffix",
+            "accepted": True,
+            "delta_em": 0.05,
+            "delta_f1": 0.05,
+        }
+    )
+    orch.ledger.append(
+        {
+            "iteration": 2,
+            "rule_type": "prompt_guideline",
+            "hypothesis": "Insignificant change",
+            "accepted": False,
+            "delta_em": 0.0,
+            "delta_f1": 0.001,
+        }
+    )
 
     report = orch._generate_markdown_report(
         dataset_name="sroie",
+        profile_name="tuned_sroie",
         initial_em=0.50,
         initial_f1=0.52,
         final_em=0.55,
         final_f1=0.57,
         total_iterations=2,
     )
-    assert "# Autonomous On-Prem Phi Optimization Report: SROIE" in report
-    assert "✅ Accepted" in report
-    assert "❌ Reverted" in report
+    assert "# Profile-Scoped Optimization Report: SROIE (tuned_sroie)" in report
+    assert "Accepted" in report
+    assert "Reverted" in report
     assert "+0.0500" in report

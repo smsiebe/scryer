@@ -61,12 +61,12 @@ INVOICE_TEMPLATE = ExtractionTemplate(
     description="Extract financial metadata, totals, vendor postal address, receipt date, and line items from invoices or receipts",
     schema_dict=InvoiceModel.model_json_schema(),
     prompt_guidelines=[
-        "Extract the registered business, trading, or store company name into vendor_name. Never extract personal cashier or clerk names (such as 'tan chay yee' or 'tan woon yann') or register ID numbers as the vendor_name.",
+        "Extract the registered business, trading, or store company name into vendor_name. Do not extract personal cashier/clerk names or register ID numbers as the vendor_name.",
         "Crucial: Extract the full vendor/store postal address (street, unit/lot, city, postcode, state) into vendor_address whenever any address text is visible.",
         "Ensure invoice_date captures the transaction date visible on the document or receipt.",
         "Capture itemized rows with quantities, unit prices, and descriptions.",
         "When visible, extract discount_amount, cash_tendered, and change_amount to allow mathematical verification of net balance.",
-        "Ensure total_amount captures the final payable grand total or total rounded amount after discounts. Do NOT extract Cash Tendered (e.g. 100.00 bill) or Change returned as total_amount.",
+        "Ensure total_amount captures the final payable grand total or total rounded amount after discounts. Do NOT extract Cash Tendered or Change returned as total_amount.",
     ],
     categories=["finance", "accounting", "invoicing", "receipts"],
 )
